@@ -16,7 +16,7 @@ RUN corepack enable
 # Engine, pinned to match the kit submodule (replay + cognition + gamekit + npc-agent + onchain).
 # Kept out of the later COPY via .dockerignore so it isn't clobbered.
 RUN git clone https://github.com/jianmliu/aigg-agent-kit.git kit \
-  && git -C kit checkout c4b6cf70b672be4972b7622b7764423a936932b3
+  && git -C kit checkout c37e7e255d23ce65e616b89a76550300ed6a2608
 
 # Install deps first for better layer caching (workspace resolves kit/packages/*).
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./

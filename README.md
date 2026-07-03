@@ -71,6 +71,8 @@ Smoke checks: `pnpm spike` (server-side learn loop), `tsx src/live-check.ts` (fu
 | `MEMORY_REFLECT_URL` | Reflect/dream backend for **belief synthesis on 0G Compute** (the 0G Router `/v1`, OpenAI-compatible — *not* Ollama). Set it and a scam generalizes: NPCs refuse a *reworded* pitch, not just the exact string. Unset → retrieval-only. See [`docs/PHASE-1-COGNITION.md`](docs/PHASE-1-COGNITION.md). |
 | `MEMORY_REFLECT_MODEL` / `MEMORY_REFLECT_BACKEND` | 0G-served model (e.g. `zai-org/GLM-5-FP8`) and backend (`http`) for the reflect call. |
 | `MEMORY_REFLECT_SHIM` | `1` (with live 0G) starts a local OpenAI-compatible shim over the **same TEE broker as `talk`**, so belief synthesis is **enclave-verified too** — not just 0G Router inference. Overrides `MEMORY_REFLECT_URL`. Optional `MEMORY_REFLECT_SHIM_PORT`/`_TOKEN`. |
+| `MEMORY_DREAM` | `1` runs the **closing-time dream** on an interval (`MEMORY_DREAM_MS`, default 2 min): the sidecar's full offline pass per NPC corpus — consolidate + reconcile (+`MEMORY_DREAM_DEEP=1`: compact/curate/reflect/plan on 0G). Memory gets *digested*, not just accumulated. |
+| `MEMORY_ANCHOR` | `1` anchors each NPC's **versioned memory** (the corpus is a git repo; its whole history bundles into one blob) to **0G Storage** on an interval (`MEMORY_ANCHOR_MS`, default 5 min). Needs the `aigg-memory` CLI + `MEMORY_ROOT` (the sidecar's `--root`). Restore: `pnpm exec tsx src/memory-restore.ts <rootHash> <corpus>`. |
 | `PORT` | http + ws port (default `8137`; a PaaS provides `$PORT`). |
 
 ## How it works

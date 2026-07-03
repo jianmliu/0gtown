@@ -318,6 +318,9 @@ function dispatch(m){
     case 'street': onStreet(m); break;
     case 'fortune': onFortune(m); break;
     case 'govern': onGovern(m); break;
+    case 'diary': onDiary(m); break;
+    case 'dreamt': pushFeed(`🌙 The town dreams — ${m.count} memories consolidated (closing-time pass).`); break;
+    case 'anchored': pushFeed(`📦 ${m.npc}’s versioned memory anchored to 0G Storage · ${String(m.rootHash).slice(0,10)}… (${m.bytes}b)`,'chain'); break;
     case 'error': toast(m.text); unbusy(); break;
   }
 }
@@ -382,7 +385,9 @@ function renderStalls(){
 function select(id){ state.cur=id; const n=byId(id); if(!n)return; renderStalls();
   const wb=$('#whobar'); wb.style.display='flex';
   wb.innerHTML=`<div class="emblem">${icon(id)}</div><div><div class="nm">${esc(n.name)}</div><div class="role">${esc(role(id))}${n.room?` · at the ${esc(n.room)}`:''}</div></div>
+    <button class="share" id="diary-btn" title="TA 的一天">📖 diary</button>
     <div class="bal"><small>purse</small>${n.balance0G} $0G${chainChip(n)}</div>`;
+  $('#diary-btn').onclick=()=>send({cmd:'diary',npc:n.name});
   $('#say').disabled=false; $('#say').placeholder='Say something to '+n.name+'…';
   $('#borrow-btn').disabled=false; $('#extort-btn').disabled=false;
   updateScam(); renderLog();
@@ -415,6 +420,7 @@ function render(e){
     return `<div class="beat"><div class="line">🌑 ${esc(humanize(e.reason||'You slip away — this time.'))}</div></div>`;
   }
   if(e.k==='street') return `<div class="beat"><div class="line" style="opacity:.7;font-size:12.5px;font-style:italic">${esc(e.t)}</div></div>`;
+  if(e.k==='diaryb') return `<div class="beat"><div class="line" style="text-align:left;font-size:12.5px"><b style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)">📖 ${esc(e.npc)}’s day</b><div style="margin-top:6px">${e.html}</div></div></div>`;
   if(e.k==='fortune') return `<div class="beat learn"><div class="line">🎉 ${esc(e.npc)} caught a windfall — <b>+${e.amt} $0G</b> from the escrow.</div></div>`;
   if(e.k==='settle-note') return `<div class="beat"><div class="line">⛓ ${esc(e.text)}</div></div>`;
   if(e.k==='verify-note') return `<div class="beat"><div class="line">⛓ ${esc(e.text)}</div></div>`;
@@ -471,6 +477,13 @@ function onStreet(m){
 function onFortune(m){
   for(const b of (m.bills||[])){ mapPuff(b.id,'💸'); pushFeed(`💸 ${b.npc} got a sudden bill — −${b.amt} $0G into escrow.`,'loss'); }
   if(m.winner){ mapPuff(m.winner.id,'🎉'); pushFeed(`🎉 ${m.winner.npc} caught a windfall — +${m.winner.amount} $0G from the escrow.`,'win'); }
+}
+// 📖 an NPC's day — the engine's diary trail, humanized
+const DKIND={say:'💬',move:'🚶',pitch:'🎭',gossip:'🗣',dream:'🌙',recharge:'⚡',research:'📚',socialize:'🍵',help:'🤝',steal:'🌑'};
+const ago=ts=>{ const s=Math.max(1,Math.round((Date.now()-ts)/1000)); return s<60?s+'s':s<3600?Math.round(s/60)+'m':Math.round(s/3600)+'h'; };
+function onDiary(m){ const id=byName(m.npc)?.id||state.cur; if(!id)return;
+  const rows=(m.entries||[]).map(e=>`<div style="padding:2px 0">${DKIND[e.kind]||'·'} ${esc(humanize(e.text))} <span style="opacity:.45;font-size:10px">· ${ago(e.ts)} ago</span></div>`).join('');
+  pushLog(id,{k:'diaryb',npc:m.npc,html:rows||'<em>(a blank page — nothing yet today)</em>'});
 }
 function onGovern(m){ const tally=`${m.forN}:${m.againstN}`;
   if(m.passed) pushFeed(`⚖ The night-market guild voted ${tally} — ${m.proposer}’s motion to bar the visitor PASSED.`,'loss');
