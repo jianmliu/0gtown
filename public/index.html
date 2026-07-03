@@ -174,6 +174,8 @@ main{ display:flex; flex-direction:column; gap:20px; padding:22px 24px 40px; max
 .beat.learn .line em{ color:var(--cream); font-style:italic }
 .stamp{ display:inline-flex; align-items:center; gap:7px; margin-top:9px; font-family:var(--mono); font-size:10.5px; color:var(--seal); cursor:pointer; border:1px solid var(--seal-line); border-radius:8px; padding:6px 11px; background:var(--seal-soft); transition:.15s; animation:stampin .5s cubic-bezier(.2,1.4,.4,1) both }
 .stamp:hover{ background:rgba(55,216,191,.2) }
+.stamp .verify-cta{ color:var(--seal-2); text-decoration:underline; text-underline-offset:2px; }
+.stamp:hover .verify-cta{ color:var(--cream) }
 @keyframes stampin{0%{transform:scale(1.5) rotate(-8deg);opacity:0}60%{transform:scale(.96)}100%{transform:scale(1);opacity:1}}
 
 .composer{ display:flex; gap:10px; padding:15px; border-top:1px solid var(--edge); position:relative; z-index:1; }
@@ -312,6 +314,7 @@ function dispatch(m){
     case 'lent': onLent(m); break;
     case 'extorted': onExtorted(m); break;
     case 'settled': onSettled(m); break;
+    case 'verified': onVerified(m); break;
     case 'street': onStreet(m); break;
     case 'fortune': onFortune(m); break;
     case 'govern': onGovern(m); break;
@@ -323,6 +326,8 @@ function setReceipts(r){ state.receipts=r; $('#t-compute').textContent=r.compute
 const byId=id=>state.npcs.find(n=>n.id===id);
 const byName=nm=>state.npcs.find(n=>n.name===nm);
 const nameOf=id=>byId(id)?.name||id;
+// engine-authored belief/warning strings embed raw NPC ids (e.g. npc:0gtown:liu) — show the display name instead.
+const humanize=t=>String(t==null?'':t).replace(/npc:0gtown:[a-z0-9_-]+/gi, m=>nameOf(m));
 
 // ── roguelike map: one town — quarters (%) + token slots inside a quarter (%) + hanzi tokens ──
 const MAPROOMS={ Wharf:[3.5,7,41,37], Teahouse:[55.5,7,41,37], Market:[3.5,56,41,37], Alley:[55.5,56,41,37] };
@@ -400,18 +405,20 @@ function render(e){
     return `<div class="msg npc"><div class="who">${esc(e.npc)}</div><div class="bub">${esc(e.t)}</div>${seal}</div>`;
   }
   if(e.k==='loss') return `<div class="beat loss"><div class="line">🪙 ${esc(e.npc)} believed you — handed over <b>${e.amt} $0G</b> (purse → ${e.bal}). A hard lesson, freshly bought.</div>${stamp(e.root)}</div>`;
-  if(e.k==='learn') return `<div class="beat learn"><div class="line">🛡 ${esc(e.npc)} won’t be fooled twice: <em>“${esc(e.belief)}”</em></div>${e.root?stamp(e.root,'recalled from 0G Storage'):''}</div>`;
+  if(e.k==='learn') return `<div class="beat learn"><div class="line">🛡 ${esc(e.npc)} won’t be fooled twice: <em>“${esc(humanize(e.belief))}”</em></div>${e.root?stamp(e.root,'recalled from 0G Storage'):''}</div>`;
   if(e.k==='lent'){
     if(e.ok) return `<div class="beat"><div class="line">🤝 ${esc(e.npc)} spots you <b>${e.amt} $0G</b> on credit — due next turn. Skip out and the guild hears about it.</div></div>`;
-    return `<div class="beat loss"><div class="line">⛔ ${esc(e.reason||'No credit for you.')}</div></div>`;
+    return `<div class="beat loss"><div class="line">⛔ ${esc(humanize(e.reason||'No credit for you.'))}</div></div>`;
   }
   if(e.k==='extorted'){
-    if(e.caught) return `<div class="beat loss"><div class="line">⚖ ${esc(e.reason||'Caught — the night-market guild bars you.')}</div></div>`;
-    return `<div class="beat"><div class="line">🌑 ${esc(e.reason||'You slip away — this time.')}</div></div>`;
+    if(e.caught) return `<div class="beat loss"><div class="line">⚖ ${esc(humanize(e.reason||'Caught — the night-market guild bars you.'))}</div></div>`;
+    return `<div class="beat"><div class="line">🌑 ${esc(humanize(e.reason||'You slip away — this time.'))}</div></div>`;
   }
   if(e.k==='street') return `<div class="beat"><div class="line" style="opacity:.7;font-size:12.5px;font-style:italic">${esc(e.t)}</div></div>`;
   if(e.k==='fortune') return `<div class="beat learn"><div class="line">🎉 ${esc(e.npc)} caught a windfall — <b>+${e.amt} $0G</b> from the escrow.</div></div>`;
   if(e.k==='settle-note') return `<div class="beat"><div class="line">⛓ ${esc(e.text)}</div></div>`;
+  if(e.k==='verify-note') return `<div class="beat"><div class="line">⛓ ${esc(e.text)}</div></div>`;
+  if(e.k==='verify') return `<div class="beat ${e.ok?'learn':'loss'}"><div class="line">${e.ok?'✓ verified against 0G Storage':'✗ could not verify'}${e.err?' ('+esc(e.err)+')':''}</div>${e.ok&&e.data?'<div class="line">“'+esc(humanize(e.data))+'”</div>':''}</div>`;
   if(e.k==='settle'){
     const link=e.tx
       ? `<a class="chain-link" href="${esc(e.tx.url)}" target="_blank" rel="noopener">⛓ ${esc(String(e.tx.txHash).slice(0,10))}…</a>`
@@ -421,8 +428,9 @@ function render(e){
   return '';
 }
 function stamp(root,label){ if(!root)return ''; const s=root.slice(0,10)+'…'+root.slice(-6);
-  return `<div class="stamp" onclick="copyRoot('${esc(root)}')" title="${esc(root)}">✦ ${label||'stamped into 0G Storage'} · ${s}</div>`; }
+  return `<div class="stamp" onclick="verifyRoot('${esc(root)}')" title="click to pull &amp; verify from 0G Storage — ${esc(root)}">✦ ${label||'stamped into 0G Storage'} · ${s} · <span class="verify-cta">verify ⛓</span></div>`; }
 window.copyRoot=r=>{ navigator.clipboard?.writeText(r); toast('rootHash copied'); };
+window.verifyRoot=r=>{ if(!r)return; send({cmd:'verify',rootHash:r}); toast('pulling belief from 0G Storage…'); };
 
 function onTalked(m){ unbusy();
   const tid=byName(m.npc)?.id; if(tid){ state.drowsy[tid]=!!m.starving; if(m.tier)state.tierOf[tid]=m.tier; }
@@ -479,9 +487,13 @@ function onSettled(m){ const id=state.cur||(state.npcs[0]&&state.npcs[0].id); if
   }
   if(state.cur)select(state.cur); // refresh the whobar's ⛓ on-chain balance
 }
+function onVerified(m){ const id=state.cur||(state.npcs[0]&&state.npcs[0].id); if(!id)return;
+  if(m.disabled){ pushLog(id,{k:'verify-note',text:'0G Storage verify not configured'}); return; }
+  pushLog(id,{k:'verify',ok:m.verified,data:m.data||'',err:m.error||''});
+}
 function renderLedger(){ const el=$('#ledger');
   if(!state.beliefs.length){ el.innerHTML='<div class="empty">No hard lessons yet. Go teach someone a thing or two.</div>'; return; }
-  el.innerHTML=state.beliefs.map(b=>`<div class="belief"><div class="who">${esc(b.npc)} learned</div><div class="txt">“${esc(b.belief)}”</div>${b.root?stamp(b.root):'<span class="seal local" style="font-size:10px"><span class="dot"></span>off-chain</span>'}</div>`).join('');
+  el.innerHTML=state.beliefs.map(b=>`<div class="belief"><div class="who">${esc(b.npc)} learned</div><div class="txt">“${esc(humanize(b.belief))}”</div>${b.root?stamp(b.root):'<span class="seal local" style="font-size:10px"><span class="dot"></span>off-chain</span>'}</div>`).join('');
 }
 function bumpBal(nm,bal){ const n=byName(nm); if(n){ n.balance0G=bal; renderStalls(); if(state.cur===n.id){ const b=$('#whobar .bal'); if(b)b.innerHTML='<small>purse</small>'+bal+' $0G'; } } }
 function busy(nm,on){ const n=byName(nm); if(!n)return; const el=document.querySelector('.stall[data-id="'+n.id+'"]'); if(el)el.classList.toggle('busy',on); }
