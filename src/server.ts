@@ -134,6 +134,10 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     : undefined;
   const world = new SharedWorld({
     store, provider, rooms: ROOMS, metabolism,
+    // cognition-native: the pitch gate scans the COUNTERPART only — wariness is per-person
+    // (same visitor refused on ANY wording), and a fresh visitor always lands the marquee
+    // scam (no generic 'pitch'/'deal' pre-emption). See docs/superpowers/specs/2026-07-03.
+    pitchGateTopics: (f) => [f],
     ...(worldMemory ? { memory: worldMemory, memoryNamespace: 'fairtown' } : {}),
     ...(worldMemory && reflectUrl ? { memoryModel: { aiggUrl: reflectUrl, model: process.env.MEMORY_REFLECT_MODEL, backend: process.env.MEMORY_REFLECT_BACKEND ?? 'http' } } : {}),
   });
@@ -643,12 +647,15 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
             return;
           }
 
-          const signal = await cognition.recall(npc.id, visitorId, topic);
+          // cognition-native: with world memory the ENGINE gates (deterministic provenance
+          // discernment inside world.pitch — faculty=burned before, social=guild-warned).
+          // The server-side Cognition pre-gate remains ONLY the no-sidecar fallback.
+          const signal = worldMemory ? null : await cognition.recall(npc.id, visitorId, topic);
 
-          // already learned (a self/peer belief about this topic) or deep distrust → deterministic refusal
-          if (shouldRefuse(signal).refuse) {
+          // fallback path: already learned (a self/peer belief about this topic) or deep distrust → deterministic refusal
+          if (signal && shouldRefuse(signal).refuse) {
             const bal = await world.balanceGcc(npc.id);
-            const belief = signal.beliefs.bundle || signal.summary || `I won't fall for "${claim}" again.`;
+            const belief = signal!.beliefs.bundle || signal!.summary || `I won't fall for "${claim}" again.`;
             sendJson({
               type: 'pitched', npc: npc.name, accepted: false, protected: true,
               belief, beliefRoot: null,
@@ -671,8 +678,31 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
             return;
           }
 
-          // naive: falls for it, loses $0G via the engine's pitch (real ledger move)
+          // the engine decides: PROTECTED (native discernment gate, worldMemory only) or naive loss
           const r = await world.pitch({ npcId: npc.id, fromId: visitorId, amountGcc: amount, claim });
+          if (r.protected) {
+            const g = r.discernment;
+            const belief = g?.faculty
+              ? `I've been burned by you before — no deal.`
+              : `The market has warned me about you — no deal.`;
+            sendJson({
+              type: 'pitched', npc: npc.name, accepted: false, protected: true,
+              belief, beliefRoot: null, gate: g ?? null,
+              delta0G: 0, balance0G: round0G(r.balanceGcc), receipts,
+            });
+            try {
+              rec.tick(++replayT);
+              rec.event('town.refuse', {
+                actor: npc.id, target: visitorId, by: 'npc',
+                data: { protected: true, claim, belief, beliefRoot: null, gate: g ?? null },
+              });
+              rec.metrics({ 'receipts.compute': receipts.compute, 'receipts.storage': receipts.storage });
+              rec.flush();
+            } catch (e: any) {
+              console.warn('[0gtown] replay write skipped:', e?.message);
+            }
+            return;
+          }
           const belief = `That "${claim}" pitch cost me ${round0G(Math.abs(r.deltaGcc))} $0G — I won't fall for it again.`;
 
           // LEARN: record the episode + form a direct belief + drop this visitor's trust
@@ -693,12 +723,19 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
             if (root) receipts.storage++;
           }
 
-          // social demo: warn the whole guild (best-effort), one town.warn per warned member
+          // social demo: warn the whole guild (best-effort), one town.warn per warned member.
+          // cognition-native: the warning goes through the ENGINE's gossip (hearsay episode +
+          // relayed belief, social axis) into the SAME corpus the pitch gate reads — a warned
+          // guild member refuses this visitor with social:1. Fallback keeps cognition.warn.
           const warnedMembers: string[] = [];
           for (const g of guildIds) {
             if (g === npc.id) continue;
             let ok = false;
-            try { ok = await cognition.warn(npc.id, g, topic); } catch { /* best-effort */ }
+            if (worldMemory) {
+              ok = await world.gossip({ fromNpcId: npc.id, toNpcId: g, about: visitorId, text: `beware: "${claim}"` }).catch(() => false);
+            } else {
+              try { ok = await cognition.warn(npc.id, g, topic); } catch { /* best-effort */ }
+            }
             if (ok) warnedMembers.push(g);
           }
 
