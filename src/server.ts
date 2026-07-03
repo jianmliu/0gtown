@@ -35,6 +35,9 @@ import { ZeroGStorageClient, ZEROG_TESTNET } from '@aigg/data-onchain';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const ROOM = 'Market';
+// the town map (roguelike view): everyone STARTS in the Market (the marquee is untouched);
+// FairTick patrol routes walk them between rooms, and co-location gates pitches/gossip.
+const ROOMS = [ROOM, 'Teahouse', 'Wharf', 'Alley'];
 
 interface Townsfolk { id: string; name: string; startGcc: number; background: string; }
 const TOWNSFOLK: Townsfolk[] = [
@@ -129,7 +132,7 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     ? new AiggMemoryClient({ baseUrl: process.env.MEMORY_URL, token: process.env.MEMORY_TOKEN })
     : undefined;
   const world = new SharedWorld({
-    store, provider, rooms: [ROOM], metabolism,
+    store, provider, rooms: ROOMS, metabolism,
     ...(worldMemory ? { memory: worldMemory, memoryNamespace: 'fairtown' } : {}),
     ...(worldMemory && reflectUrl ? { memoryModel: { aiggUrl: reflectUrl, model: process.env.MEMORY_REFLECT_MODEL, backend: process.env.MEMORY_REFLECT_BACKEND ?? 'http' } } : {}),
   });
@@ -246,11 +249,11 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
   }
 
   async function roomSnapshot() {
-    const npcs = await world.npcsInRoom(ROOM);
+    const npcs = await world.listNpcs();   // ALL rooms — the map view places each NPC by its room
     return {
       type: 'room', room: ROOM,
       // address is the NPC's deterministic 0G EOA (cheap, no RPC); on-chain balance arrives with 'settled'.
-      npcs: npcs.map((n) => ({ id: n.id, name: n.name, balance0G: round0G(n.balanceGcc), active: n.balanceGcc > 0, address: settler?.addressOf(n.id) })),
+      npcs: npcs.map((n) => ({ id: n.id, name: n.name, room: n.room, balance0G: round0G(n.balanceGcc), active: n.balanceGcc > 0, address: settler?.addressOf(n.id) })),
     };
   }
 
@@ -391,12 +394,14 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     broadcast(await roomSnapshot());
     scheduleReconcile('bills'); // settle the net-zero churn to 0G Chain
   }
+  // routes make the map live: pitchers work the rooms, the gossip circulates, A-Bao minds
+  // the noodle stall (Market, no route — the marquee anchor). Co-location gates everything.
   const fairActors: FairActor[] = [
-    { npcId: 'npc:0gtown:mei', role: 'pitcher', claims: ['double your money in a day', 'a sure-thing rice-futures tip'], amountGcc: 2, room: ROOM },
-    { npcId: 'npc:0gtown:han', role: 'pitcher', claims: ['a lucky charm — never lose again'], amountGcc: 2, room: ROOM },
-    { npcId: 'npc:0gtown:liu', role: 'gossip', room: ROOM },
+    { npcId: 'npc:0gtown:mei', role: 'pitcher', claims: ['double your money in a day', 'a sure-thing rice-futures tip'], amountGcc: 2, room: ROOM, route: [ROOM, 'Wharf'], dwell: 3 },
+    { npcId: 'npc:0gtown:han', role: 'pitcher', claims: ['a lucky charm — never lose again'], amountGcc: 2, room: ROOM, route: [ROOM, 'Alley'], dwell: 4 },
+    { npcId: 'npc:0gtown:liu', role: 'gossip', room: ROOM, route: ['Teahouse', ROOM], dwell: 3 },
     { npcId: 'npc:0gtown:abao', role: 'townsfolk', room: ROOM },
-    { npcId: 'npc:0gtown:guo', role: 'townsfolk', room: ROOM },
+    { npcId: 'npc:0gtown:guo', role: 'townsfolk', room: ROOM, route: [ROOM, 'Teahouse'], dwell: 5 },
   ];
   const fair = new FairTick(world, fairActors, { language: 'en' });
   let fairT = 0;
@@ -405,17 +410,20 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     if (clients.size === 0) return; // nobody watching → don't churn the town
     try {
       const r = await fair.runTick(++fairT, nowSeq);
-      if (!r.pitches.length && !r.gossips.length) return;
-      rec.tick(++replayT);
-      for (const p of r.pitches) {
-        rec.event('town.pitch', { actor: p.from, target: p.to, by: 'npc', data: { accepted: p.accepted, claim: p.claim, deltaGcc: round0G(p.deltaGcc) } });
-        if (p.protected) rec.event('town.refuse', { actor: p.to, target: p.from, by: 'npc', data: { claim: p.claim, belief: p.belief ?? null } });
+      if (!r.pitches.length && !r.gossips.length && !r.moves.length) return;
+      if (r.pitches.length || r.gossips.length) {   // moves-only ticks skip the recorder (no empty frames)
+        rec.tick(++replayT);
+        for (const p of r.pitches) {
+          rec.event('town.pitch', { actor: p.from, target: p.to, by: 'npc', data: { accepted: p.accepted, claim: p.claim, deltaGcc: round0G(p.deltaGcc) } });
+          if (p.protected) rec.event('town.refuse', { actor: p.to, target: p.from, by: 'npc', data: { claim: p.claim, belief: p.belief ?? null } });
+        }
+        for (const g of r.gossips) rec.event('town.warn', { actor: g.from, target: g.to, by: 'npc', data: { from: g.from, to: g.to, about: g.about } });
+        rec.metrics({ 'receipts.compute': receipts.compute, 'receipts.storage': receipts.storage });
+        rec.flush();
       }
-      for (const g of r.gossips) rec.event('town.warn', { actor: g.from, target: g.to, by: 'npc', data: { from: g.from, to: g.to, about: g.about } });
-      rec.metrics({ 'receipts.compute': receipts.compute, 'receipts.storage': receipts.storage });
-      rec.flush();
-      broadcast({ type: 'street', pitches: r.pitches, gossips: r.gossips }); // ambient beats
-      broadcast(await roomSnapshot());                                        // balances shifted
+      // moves are broadcast for the map view but NOT recorded (town@0 has no town.move kind)
+      broadcast({ type: 'street', pitches: r.pitches, gossips: r.gossips, moves: r.moves });
+      broadcast(await roomSnapshot());                                        // balances/rooms shifted
       if (r.pitches.some((p) => p.accepted)) scheduleReconcile('street');     // autonomous scams moved $0G
     } catch (e: any) { console.warn('[0gtown] fair tick skipped:', e?.message); }
   }
