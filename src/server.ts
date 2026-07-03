@@ -20,7 +20,7 @@ import { readFileSync as fsRead } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { SharedWorld, FairTick, mulberry32, type FairActor } from '@aigg/gamekit';
+import { SharedWorld, FairTick, PlanExecutor, mulberry32, type FairActor } from '@aigg/gamekit';
 import { createRecorder, viewerDir } from '@aigg/replay';
 import { InMemoryStore, Metabolism, AiggMemoryClient } from '@aigg/npc-agent';
 import type { InferenceProvider } from '@aigg/npc-agent';
@@ -442,6 +442,29 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
       }
     } finally { anchoring = false; }
   }
+
+  // 6g. plan refresh — dream-time synthesis (ONE 0G pass per NPC when the reflect backend is
+  //     configured; skipped otherwise) then reload each executor's queue from the kind=plan
+  //     units and surface "tonight's intentions" to the street feed.
+  let planTimer: ReturnType<typeof setInterval> | undefined;
+  let planning = false;
+  async function refreshPlans(): Promise<void> {
+    if (!planOn || planning || clients.size === 0) return;
+    planning = true;
+    try {
+      for (const t of TOWNSFOLK) {
+        if (reflectUrl) {
+          await world.plan(t.id, { now: new Date().toISOString(), aiggUrl: reflectUrl, model: process.env.MEMORY_REFLECT_MODEL, backend: process.env.MEMORY_REFLECT_BACKEND ?? 'http' }).catch(() => null);
+        }
+        const n = await planners.get(t.id)!.loadFromMemory().catch(() => 0);
+        if (n > 0) {
+          const steps = await world.planSteps(t.id).catch(() => [] as Array<{ slug: string; text: string }>);
+          if (steps.length) broadcast({ type: 'plans', npc: t.name, steps: steps.slice(0, 4).map((s) => s.text) });
+        }
+      }
+    } catch (e: any) { console.warn('[0gtown] plan refresh skipped:', e?.message); }
+    finally { planning = false; }
+  }
   // routes make the map live: pitchers work the rooms, the gossip circulates, A-Bao minds
   // the noodle stall (Market, no route — the marquee anchor). Co-location gates everything.
   const fairActors: FairActor[] = [
@@ -451,14 +474,49 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     { npcId: 'npc:0gtown:abao', role: 'townsfolk', room: ROOM },
     { npcId: 'npc:0gtown:guo', role: 'townsfolk', room: ROOM, route: [ROOM, 'Teahouse'], dwell: 5 },
   ];
-  const fair = new FairTick(world, fairActors, { language: 'en' });
+  // 前瞻计划 (MEMORY_PLAN=1, needs world memory) — the last cognition op into live play.
+  // Dream-time: world.plan() (ONE 0G pass; goals were auto-seeded from each NPC's background
+  // at createNpc) writes kind=plan units. Street-time: each tick the PlanExecutor advances ONE
+  // deterministic, zero-LLM step — BFS-hop toward the named person/place, talk on arrival,
+  // skip what doesn't resolve. NB: an executor 'talk' is a real NPC↔NPC world.talk (costs 0G
+  // in live mode) — at most one per NPC per street tick, and only for NPCs with pending plans.
+  const planOn = process.env.MEMORY_PLAN === '1' && !!worldMemory;
+  const ROOM_GRAPH: Record<string, string[]> = Object.fromEntries(ROOMS.map((r) => [r, ROOMS.filter((x) => x !== r)])); // one cross street joins every quarter
+  const ROOM_ALIASES: Record<string, string[]> = {
+    Market: ['market', '夜市', '集市', '面摊', 'noodle'],
+    Teahouse: ['teahouse', '茶馆', 'tea house'],
+    Wharf: ['wharf', '码头', '鱼档', 'fish stall'],
+    Alley: ['alley', '小巷', '布庄', 'cloth house'],
+  };
+  const planners = new Map<string, PlanExecutor>();
+  if (planOn) for (const t of TOWNSFOLK) planners.set(t.id, new PlanExecutor(world, { npcId: t.id, roomGraph: ROOM_GRAPH, roomAliases: ROOM_ALIASES }));
+  const planActed = new Set<string>();   // NPCs the executor drove THIS street tick → FairTick must not double-drive them
+  const fair = new FairTick(world, fairActors, { language: 'en', skip: (id) => planActed.has(id) });
   let fairT = 0;
   let fairTimer: ReturnType<typeof setInterval> | undefined;
+  /** Advance every pending plan by one deterministic step; acted NPCs are FairTick-skipped this tick. */
+  async function runPlanners(): Promise<void> {
+    planActed.clear();
+    if (!planOn) return;
+    for (const t of TOWNSFOLK) {
+      const ex = planners.get(t.id)!;
+      if (ex.pending() === 0) continue;   // idle planners neither act nor block the patrol
+      try {
+        const a = await ex.runTick();
+        if (a.kind === 'move' || a.kind === 'talk') {
+          planActed.add(t.id);
+          broadcast({ type: 'planact', npc: t.name, action: a.kind, step: a.step, to: a.kind === 'move' ? a.targetRoom : a.room, target: a.kind === 'talk' ? a.targetName : undefined, said: a.kind === 'talk' ? a.said : undefined });
+        }
+      } catch (e: any) { console.warn('[0gtown] plan tick skipped:', t.name, e?.message); }
+    }
+  }
+
   async function runFair(): Promise<void> {
     if (clients.size === 0) return; // nobody watching → don't churn the town
     try {
+      await runPlanners();   // plans act first; FairTick then skips those NPCs (no double-driving)
       const r = await fair.runTick(++fairT, nowSeq);
-      if (!r.pitches.length && !r.gossips.length && !r.moves.length) return;
+      if (!r.pitches.length && !r.gossips.length && !r.moves.length && planActed.size === 0) return;
       if (r.pitches.length || r.gossips.length) {   // moves-only ticks skip the recorder (no empty frames)
         rec.tick(++replayT);
         for (const p of r.pitches) {
@@ -820,7 +878,12 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     anchorTimer = setInterval(() => void anchorTownMemory(), ms);
     console.log(`[0gtown] memory anchoring: every ${ms}ms → 0G Storage (root: ${process.env.MEMORY_ROOT})`);
   }
-  return { server, world, close: () => { if (fairTimer) clearInterval(fairTimer); if (billsTimer) clearInterval(billsTimer); if (dreamTimer) clearInterval(dreamTimer); if (anchorTimer) clearInterval(anchorTimer); if (reconcileTimer) clearTimeout(reconcileTimer); wss.close(); server.close(); reflectShim?.close(); } };
+  if (planOn) {
+    const ms = Number(process.env.MEMORY_PLAN_MS || 180000);
+    planTimer = setInterval(() => void refreshPlans(), ms);
+    console.log(`[0gtown] 前瞻计划: plan refresh every ${ms}ms${reflectUrl ? ' (synthesis on 0G)' : ' (reload-only — no reflect backend)'}; executors ride the street tick`);
+  }
+  return { server, world, close: () => { if (fairTimer) clearInterval(fairTimer); if (billsTimer) clearInterval(billsTimer); if (dreamTimer) clearInterval(dreamTimer); if (anchorTimer) clearInterval(anchorTimer); if (planTimer) clearInterval(planTimer); if (reconcileTimer) clearTimeout(reconcileTimer); wss.close(); server.close(); reflectShim?.close(); } };
 }
 
 if (process.argv[1]?.endsWith('server.ts')) {

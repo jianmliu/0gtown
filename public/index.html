@@ -320,6 +320,11 @@ function dispatch(m){
     case 'govern': onGovern(m); break;
     case 'diary': onDiary(m); break;
     case 'dreamt': pushFeed(`🌙 The town dreams — ${m.count} memories consolidated (closing-time pass).`); break;
+    case 'plans': pushFeed(`📜 ${m.npc}’s intentions tonight: ${(m.steps||[]).map(s=>humanize(s)).join(' · ')}`); break;
+    case 'planact':
+      if(m.action==='move') pushFeed(`🧭 ${m.npc} sets off for the ${m.to} — following a plan.`);
+      else pushFeed(`🍵 ${m.npc} sought out ${m.target||'someone'}${m.said?` — “${String(m.said).slice(0,60)}”`:''} (plan: ${humanize(String(m.step||'').slice(0,40))})`);
+      break;
     case 'anchored': pushFeed(`📦 ${m.npc}’s versioned memory anchored to 0G Storage · ${String(m.rootHash).slice(0,10)}… (${m.bytes}b)`,'chain'); break;
     case 'error': toast(m.text); unbusy(); break;
   }
