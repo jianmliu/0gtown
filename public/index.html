@@ -112,19 +112,26 @@ main{ display:flex; flex-direction:column; gap:20px; padding:22px 24px 40px; max
 #feed{ min-height:130px; max-height:340px; overflow-y:auto; }
 .stalls-row{ display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; }
 
-/* ── roguelike town map — rooms as ink boxes, townsfolk as wandering glyph tokens ── */
-#map{ position:relative; height:290px; border:1px solid var(--edge); border-radius:var(--r); overflow:hidden;
-  background:linear-gradient(170deg, #1c1610, #120e08); font-family:var(--mono); }
+/* ── roguelike town map — ONE walled town: four quarters joined by a cross street ── */
+#map{ position:relative; height:340px; border:2px solid #59462a; border-radius:var(--r); overflow:hidden;
+  font-family:var(--mono);
+  background:
+    /* the cross street — a faintly lantern-lit band between the quarters */
+    linear-gradient(90deg, transparent 0 44.5%, rgba(240,169,58,.07) 44.5% 55.5%, transparent 55.5%),
+    linear-gradient(0deg,  transparent 0 44%,   rgba(240,169,58,.07) 44% 56%,     transparent 56%),
+    linear-gradient(170deg, #1c1610, #120e08); }
 #map::before{ content:""; position:absolute; inset:0; pointer-events:none;
   background:radial-gradient(320px 160px at 25% 78%, rgba(240,169,58,.10), transparent 65%),
              radial-gradient(260px 140px at 76% 22%, rgba(55,216,191,.06), transparent 60%); }
-.room{ position:absolute; border:1px dashed rgba(90,74,45,.75); border-radius:10px; }
+.room{ position:absolute; border:1.5px solid rgba(105,84,48,.85); border-radius:7px; background:rgba(40,30,18,.45); }
 .room .rlabel{ position:absolute; top:5px; left:8px; font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); }
 .room .rdeco{ position:absolute; bottom:5px; right:8px; font-size:12px; opacity:.5; }
+.room .door{ position:absolute; width:24px; height:6px; background:#15100a; }   /* a gap in the wall, opening onto the street */
+.mapmark{ position:absolute; font-size:13px; opacity:.55; pointer-events:none; z-index:1; }
 .tok{ position:absolute; width:32px; height:32px; margin:-16px 0 0 -16px; border-radius:50%; display:grid; place-items:center;
   background:radial-gradient(circle at 50% 38%, #33271557, #1c1409); border:1px solid var(--edge);
   color:var(--lantern-2); font-size:15px; cursor:pointer; z-index:3; user-select:none;
-  transition:left 1s cubic-bezier(.4,0,.3,1), top 1s cubic-bezier(.4,0,.3,1), border-color .2s;
+  transition:left .55s cubic-bezier(.4,0,.3,1), top .55s cubic-bezier(.4,0,.3,1), border-color .2s;
   text-shadow:0 0 8px rgba(240,169,58,.5); }
 .tok:hover{ border-color:rgba(240,169,58,.55) }
 .tok.sel{ border-color:var(--lantern); box-shadow:0 0 0 1px var(--lantern) inset, 0 0 16px rgba(240,169,58,.45); }
@@ -219,10 +226,17 @@ button:disabled{ opacity:.4; cursor:not-allowed }
   <div>
     <p class="eyebrow">the town · 夜市地图 — click a townsperson to talk</p>
     <div id="map">
-      <div class="room" style="left:3%; top:6%; width:45%; height:42%"><span class="rlabel">wharf · 鱼档码头</span><span class="rdeco">🐟⚓</span></div>
-      <div class="room" style="left:52%; top:6%; width:45%; height:42%"><span class="rlabel">teahouse · 茶馆</span><span class="rdeco">🍵🏮</span></div>
-      <div class="room" style="left:3%; top:52%; width:45%; height:42%"><span class="rlabel">market · 夜市集</span><span class="rdeco">🍜🏮</span></div>
-      <div class="room" style="left:52%; top:52%; width:45%; height:42%"><span class="rlabel">alley · 布庄小巷</span><span class="rdeco">🧵🌒</span></div>
+      <!-- four quarters of ONE town, each with a door onto the cross street -->
+      <div class="room" style="left:3.5%; top:7%; width:41%; height:37%"><span class="rlabel">wharf · 鱼档码头</span><span class="rdeco">🐟⚓</span><span class="door" style="bottom:-4px; right:10%"></span></div>
+      <div class="room" style="left:55.5%; top:7%; width:41%; height:37%"><span class="rlabel">teahouse · 茶馆</span><span class="rdeco">🍵🏮</span><span class="door" style="bottom:-4px; left:10%"></span></div>
+      <div class="room" style="left:3.5%; top:56%; width:41%; height:37%"><span class="rlabel">market · 夜市集</span><span class="rdeco">🍜🏮</span><span class="door" style="top:-4px; right:10%"></span></div>
+      <div class="room" style="left:55.5%; top:56%; width:41%; height:37%"><span class="rlabel">alley · 布庄小巷</span><span class="rdeco">🧵🌒</span><span class="door" style="top:-4px; left:10%"></span></div>
+      <!-- street furniture: the crossroads well + gate lanterns on the city wall -->
+      <span class="mapmark" style="left:48.7%; top:46.5%">⛲</span>
+      <span class="mapmark" style="left:1.5%; top:1%">🏮</span>
+      <span class="mapmark" style="right:1.5%; top:1%">🏮</span>
+      <span class="mapmark" style="left:1.5%; bottom:1%">🏮</span>
+      <span class="mapmark" style="right:1.5%; bottom:1%">🏮</span>
     </div>
   </div>
 
@@ -310,8 +324,8 @@ const byId=id=>state.npcs.find(n=>n.id===id);
 const byName=nm=>state.npcs.find(n=>n.name===nm);
 const nameOf=id=>byId(id)?.name||id;
 
-// ── roguelike map: room boxes (%) + token slots inside a room (%) + townsfolk glyphs ──
-const MAPROOMS={ Wharf:[3,6,45,42], Teahouse:[52,6,45,42], Market:[3,52,45,42], Alley:[52,52,45,42] };
+// ── roguelike map: one town — quarters (%) + token slots inside a quarter (%) + hanzi tokens ──
+const MAPROOMS={ Wharf:[3.5,7,41,37], Teahouse:[55.5,7,41,37], Market:[3.5,56,41,37], Alley:[55.5,56,41,37] };
 const SLOTS=[[30,55],[56,62],[76,46],[42,80],[68,78]];
 const GLYPH={ 'npc:0gtown:abao':'宝', 'npc:0gtown:liu':'刘', 'npc:0gtown:mei':'梅', 'npc:0gtown:guo':'郭', 'npc:0gtown:han':'韩' };
 function renderMap(){ const map=$('#map'); if(!map)return;
@@ -322,12 +336,20 @@ function renderMap(){ const map=$('#map'); if(!map)return;
     if(!t){ t=document.createElement('div'); t.className='tok'; t.dataset.id=n.id;
       t.innerHTML=`<span>${esc(GLYPH[n.id]||'@')}</span><span class="zz"></span>`;
       t.onclick=()=>select(n.id); map.appendChild(t); }
-    const r=MAPROOMS[n.room]||MAPROOMS.Market;
-    const roomies=byRoom[n.room||'Market']||[]; const s=SLOTS[Math.max(0,roomies.findIndex(x=>x.id===n.id))%SLOTS.length];
-    t.style.left=(r[0]+r[2]*s[0]/100)+'%'; t.style.top=(r[1]+r[3]*s[1]/100)+'%';
+    const room=n.room||'Market';
+    const r=MAPROOMS[room]||MAPROOMS.Market;
+    const roomies=byRoom[room]||[]; const s=SLOTS[Math.max(0,roomies.findIndex(x=>x.id===n.id))%SLOTS.length];
+    const L=(r[0]+r[2]*s[0]/100)+'%', T=(r[1]+r[3]*s[1]/100)+'%';
+    if(t.dataset.room && t.dataset.room!==room){
+      // walk the street: out the door, through the crossroads (⛲), then into the new quarter
+      clearTimeout(t._hop);
+      t.style.left='50%'; t.style.top='50%';
+      t._hop=setTimeout(()=>{ t.style.left=L; t.style.top=T; },560);
+    } else { t.style.left=L; t.style.top=T; }
+    t.dataset.room=room;
     t.classList.toggle('sel',state.cur===n.id);
     t.querySelector('.zz').textContent=state.drowsy[n.id]?'💤':'';
-    t.title=`${n.name} · ${n.balance0G} $0G · ${n.room||'Market'}`;
+    t.title=`${n.name} · ${n.balance0G} $0G · ${room}`;
   });
 }
 function mapPuff(id,emo){ const map=$('#map'); const t=map&&map.querySelector(`.tok[data-id="${CSS.escape(id)}"]`); if(!t)return;
