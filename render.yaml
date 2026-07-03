@@ -40,6 +40,8 @@ services:
         value: "1"             # server spawns + supervises the aigg-memory sidecar itself (baked into the image) → real cognition in prod, no second service
       - key: MEMORY_DREAM
         value: "1"             # closing-time consolidation pass (model-free light pass; deep needs the 0G reflect backend)
+      - key: MEMORY_REFLECT_SHIM
+        value: "1"             # belief synthesis through the SAME TEE broker as talk (no router key needed; inert without live 0G) — scams generalize, learning is enclave-verified
       # - key: MEMORY_PLAN     # 前瞻计划 (plan-and-walk); synthesis needs MEMORY_REFLECT_URL
       #   value: "1"
       # - key: MEMORY_ANCHOR   # bundle each NPC's versioned memory to 0G Storage every 5 min (real storage txs)
