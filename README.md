@@ -67,7 +67,7 @@ Smoke checks: `pnpm spike` (server-side learn loop), `tsx src/live-check.ts` (fu
 | `ECON_BILLS` | `1` enables **bills & windfalls** — a seeded, zero-sum churn that bills a few NPCs into an escrow and pays it to one lucky NPC (town $0G total conserved). Tunables: `ECON_BILLS_MS` (default `15000`), `ECON_BILLS_SEED`. |
 | `ZEROG_DEPOSIT` | $0G deposited into the compute ledger on boot (default `0.05`). |
 | `MEMORY_EMBED` | `1` → the server **runs the memory sidecar itself**: spawns + supervises `aigg-memory serve` (127.0.0.1, crash-respawn, killed on close) and sets `MEMORY_URL` — real cognition with one command / one container (the Docker image bakes the CLI in at `/opt/aigg-memory`). Locally needs `pip install` of [`aigg-memory`](https://github.com/jianmliu/aigg-memory). |
-| `MEMORY_URL` | Point at an **externally-run** `aigg-memory` sidecar instead (takes precedence over `MEMORY_EMBED`). Neither set → deterministic `FakeKernel`. |
+| `MEMORY_URL` | Point at an **externally-run** `aigg-memory` sidecar instead (takes precedence over `MEMORY_EMBED`). With a sidecar (either way), the visitor learn-gate runs on the ENGINE's native cognition (`SharedWorld.pitch` provenance discernment, faculty/social axes; warnings via engine gossip) — one brain with FairTick. Neither set → deterministic in-process fallback (`FakeKernel`). |
 | `MEMORY_TOKEN` | Bearer token for the `aigg-memory` sidecar, if it requires auth. |
 | `MEMORY_REFLECT_URL` | Reflect/dream backend for **belief synthesis on 0G Compute** (the 0G Router `/v1`, OpenAI-compatible — *not* Ollama). Set it and a scam generalizes: NPCs refuse a *reworded* pitch, not just the exact string. Unset → retrieval-only. See [`docs/PHASE-1-COGNITION.md`](docs/PHASE-1-COGNITION.md). |
 | `MEMORY_REFLECT_MODEL` / `MEMORY_REFLECT_BACKEND` | 0G-served model (e.g. `zai-org/GLM-5-FP8`) and backend (`http`) for the reflect call. |
@@ -93,7 +93,7 @@ browser client  ──ws /play──▶  slim server (src/server.ts)
 ## Honest notes
 
 - **Economy is in-process today.** Balances are real $0G *semantics* but tracked off-chain; putting per-NPC $0G on 0G Chain is the next-round upgrade (the engine already settles per-wei-deterministically).
-- **The learn-gate is server-side**, not the engine's full episodic→semantic cognition (which needs a memory service). The learning is real and anchored to 0G Storage; the deeper cognition loop is a later-round upgrade.
+- **With `MEMORY_URL` set, the learn-gate IS the engine's own cognition**: `SharedWorld.pitch`'s deterministic provenance discernment — a loss auto-writes a *faculty* belief (burned before), a guild warning arrives as a *social* belief via the engine's gossip, and the refusal badge tells you which. Wariness is per-counterpart, so a reworded scam from the same visitor is refused while a fresh visitor still lands the marquee. Without a memory sidecar, a deterministic server-side learn-gate keeps the demo honest.
 - **Fallback is honest.** With no key/funds the town runs on a scripted brain and the badge clearly says “local brain · not TEE-verified.” We never fake an attestation.
 - **Public deploy:** every visitor message spends a little ledger $0G — use a dedicated low-balance wallet, and keep the ledger funded during voting.
 
