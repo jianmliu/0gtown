@@ -73,6 +73,7 @@ Smoke checks: `pnpm spike` (server-side learn loop), `tsx src/live-check.ts` (fu
 | `MEMORY_REFLECT_SHIM` | `1` (with live 0G) starts a local OpenAI-compatible shim over the **same TEE broker as `talk`**, so belief synthesis is **enclave-verified too** — not just 0G Router inference. Overrides `MEMORY_REFLECT_URL`. Optional `MEMORY_REFLECT_SHIM_PORT`/`_TOKEN`. |
 | `MEMORY_DREAM` | `1` runs the **closing-time dream** on an interval (`MEMORY_DREAM_MS`, default 2 min): the sidecar's full offline pass per NPC corpus — consolidate + reconcile (+`MEMORY_DREAM_DEEP=1`: compact/curate/reflect/plan on 0G). Memory gets *digested*, not just accumulated. |
 | `MEMORY_ANCHOR` | `1` anchors each NPC's **versioned memory** (the corpus is a git repo; its whole history bundles into one blob) to **0G Storage** on an interval (`MEMORY_ANCHOR_MS`, default 5 min). Needs the `aigg-memory` CLI + `MEMORY_ROOT` (the sidecar's `--root`). Restore: `pnpm exec tsx src/memory-restore.ts <rootHash> <corpus>`. |
+| `MEMORY_PLAN` | `1` turns on **前瞻计划**: NPCs synthesize intentions from goals+beliefs (one 0G pass each, `MEMORY_PLAN_MS`) and a `PlanExecutor` **walks them there** on the street tick — BFS-hop toward the named person/place, a chat on arrival. Needs `MEMORY_URL` + `FAIRTICK=1`; synthesis needs the 0G reflect backend (without it, plans already in memory still execute). |
 | `PORT` | http + ws port (default `8137`; a PaaS provides `$PORT`). |
 
 ## How it works
