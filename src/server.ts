@@ -16,7 +16,8 @@
  */
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { readFileSync as fsRead } from 'node:fs';
+import { readFileSync as fsRead, mkdirSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -85,6 +86,44 @@ const fallbackLine = (npcId: string) => npcId.includes('abao')
 
 export async function startServer(opts: { port?: number; settler?: Native0gSettlementLayer | null } = {}) {
   const port = opts.port ?? Number(process.env.PORT || 8137);
+  let closing = false;
+
+  // 0. embedded memory sidecar (MEMORY_EMBED=1) — solves "the sidecar is a second process to
+  //    deploy": the server spawns and SUPERVISES `aigg-memory serve` itself (127.0.0.1), waits
+  //    for readiness, then sets MEMORY_URL so everything downstream (kernel, world memory,
+  //    dream, plan, anchor) just works — one command locally, one container in production.
+  //    An externally-run sidecar (MEMORY_URL already set) takes precedence. Crash → respawn
+  //    with backoff (5×); missing CLI / not ready → warn once, the town runs on FakeKernel.
+  let memProc: ChildProcess | undefined;
+  if (process.env.MEMORY_EMBED === '1' && !process.env.MEMORY_URL) {
+    const memRoot = process.env.MEMORY_ROOT || './game-memory';
+    const memPort = Number(process.env.MEMORY_EMBED_PORT || 8788);
+    const memCli = process.env.MEMORY_CLI || 'aigg-memory';
+    const memUrl = `http://127.0.0.1:${memPort}`;
+    let respawns = 0;
+    const bootMem = () => {
+      memProc = spawn(memCli, ['serve', '--root', memRoot, '--port', String(memPort), '--host', '127.0.0.1'], { stdio: 'ignore' });
+      memProc.on('error', (e) => { memProc = undefined; console.warn('[0gtown] embedded memory sidecar failed to spawn:', e.message); });
+      memProc.on('exit', (code) => {
+        memProc = undefined;
+        if (closing) return;
+        if (respawns++ < 5) { console.warn(`[0gtown] memory sidecar exited (${code}) — respawn ${respawns}/5`); setTimeout(bootMem, 1000 * respawns); }
+        else console.warn('[0gtown] memory sidecar kept dying — giving up (town continues without it)');
+      });
+    };
+    try {
+      mkdirSync(memRoot, { recursive: true });
+      bootMem();
+      const deadline = Date.now() + 10000;
+      let ready = false;
+      while (Date.now() < deadline && memProc) {
+        try { const r = await fetch(`${memUrl}/`, { signal: AbortSignal.timeout(800) }); if (r.ok) { ready = true; break; } } catch { /* not yet */ }
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      if (ready) { process.env.MEMORY_URL = memUrl; process.env.MEMORY_ROOT = memRoot; console.log(`[0gtown] embedded memory sidecar: ${memUrl} (root ${memRoot})`); }
+      else console.warn('[0gtown] embedded memory sidecar not ready in 10s → continuing without (FakeKernel)');
+    } catch (e: any) { console.warn('[0gtown] embedded memory sidecar setup failed:', e?.message); }
+  }
 
   // 1. brain — live 0G Compute when funded, else a scripted fallback
   const live = await buildZerogProvider();
@@ -920,7 +959,7 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     planTimer = setInterval(() => void refreshPlans(), ms);
     console.log(`[0gtown] 前瞻计划: plan refresh every ${ms}ms${reflectUrl ? ' (synthesis on 0G)' : ' (reload-only — no reflect backend)'}; executors ride the street tick`);
   }
-  return { server, world, close: () => { if (fairTimer) clearInterval(fairTimer); if (billsTimer) clearInterval(billsTimer); if (dreamTimer) clearInterval(dreamTimer); if (anchorTimer) clearInterval(anchorTimer); if (planTimer) clearInterval(planTimer); if (reconcileTimer) clearTimeout(reconcileTimer); wss.close(); server.close(); reflectShim?.close(); } };
+  return { server, world, close: () => { closing = true; if (fairTimer) clearInterval(fairTimer); if (billsTimer) clearInterval(billsTimer); if (dreamTimer) clearInterval(dreamTimer); if (anchorTimer) clearInterval(anchorTimer); if (planTimer) clearInterval(planTimer); if (reconcileTimer) clearTimeout(reconcileTimer); wss.close(); server.close(); reflectShim?.close(); memProc?.kill(); } };
 }
 
 if (process.argv[1]?.endsWith('server.ts')) {

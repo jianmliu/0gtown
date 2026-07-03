@@ -36,6 +36,14 @@ services:
         value: "6000"          # a fresh street beat every ~6s (while someone is watching)
       - key: ECON_BILLS
         value: "1"             # seeded zero-sum "bills & windfalls" churn (in-process; escrow settles on-chain only if ECON_ONCHAIN=1)
+      - key: MEMORY_EMBED
+        value: "1"             # server spawns + supervises the aigg-memory sidecar itself (baked into the image) → real cognition in prod, no second service
+      - key: MEMORY_DREAM
+        value: "1"             # closing-time consolidation pass (model-free light pass; deep needs the 0G reflect backend)
+      # - key: MEMORY_PLAN     # 前瞻计划 (plan-and-walk); synthesis needs MEMORY_REFLECT_URL
+      #   value: "1"
+      # - key: MEMORY_ANCHOR   # bundle each NPC's versioned memory to 0G Storage every 5 min (real storage txs)
+      #   value: "1"
       # On-chain native-$0G settlement — enable deliberately (needs NPC_MNEMONIC + a funded treasury):
       # - key: ECON_ONCHAIN
       #   value: "1"
