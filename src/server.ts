@@ -30,6 +30,7 @@ import { startZerogOpenAiShim } from './zerog-openai-shim';
 import { buildSettler } from './native-settler';
 import type { Native0gSettlementLayer } from '@aigg/onchain';
 import { FallbackProvider } from './fallback-provider';
+import { dreamCycle, anchorMemory } from './memory-ops';
 import { ZeroGStorageClient, ZEROG_TESTNET } from '@aigg/data-onchain';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -394,6 +395,53 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     broadcast(await roomSnapshot());
     scheduleReconcile('bills'); // settle the net-zero churn to 0G Chain
   }
+
+  // 6e. the closing-time dream (MEMORY_DREAM=1, needs MEMORY_URL) — the FULL offline pass per
+  //     NPC corpus via /memory/dream: consolidate + reconcile (deep adds compact/curate/reflect/
+  //     plan). Memory stops "only growing" and starts being digested. Model steps run on 0G
+  //     (reflectUrl: Router or the TEE shim); without a model the light pass is model-free.
+  let dreamTimer: ReturnType<typeof setInterval> | undefined;
+  let dreaming = false;
+  async function nightlyDream(): Promise<void> {
+    if (dreaming || clients.size === 0) return;
+    dreaming = true;
+    try {
+      const res = await dreamCycle({
+        baseUrl: process.env.MEMORY_URL!, token: process.env.MEMORY_TOKEN,
+        corpora: TOWNSFOLK.map((t) => corpusPath(t.id)),
+        deep: process.env.MEMORY_DREAM_DEEP === '1',
+        aiggUrl: reflectUrl, model: process.env.MEMORY_REFLECT_MODEL, backend: process.env.MEMORY_REFLECT_BACKEND ?? 'http',
+      });
+      const ok = res.filter((r) => r.ok).length;
+      console.log(`[0gtown] dream cycle: ${ok}/${res.length} corpora consolidated`);
+      if (ok) broadcast({ type: 'dreamt', count: ok });
+    } catch (e: any) { console.warn('[0gtown] dream cycle skipped:', e?.message); }
+    finally { dreaming = false; }
+  }
+
+  // 6f. memory anchoring (MEMORY_ANCHOR=1, needs MEMORY_ROOT + 0G Storage) — each NPC corpus is
+  //     a git repo; bundle its WHOLE history into one blob and anchor it to 0G Storage. Restore:
+  //     src/memory-restore.ts <rootHash> <corpus>. Versioned memory survives redeploys.
+  let anchorTimer: ReturnType<typeof setInterval> | undefined;
+  let anchoring = false;
+  async function anchorTownMemory(): Promise<void> {
+    if (anchoring || !zg || clients.size === 0) return;
+    anchoring = true;
+    try {
+      for (const t of TOWNSFOLK) {
+        const corpus = corpusPath(t.id);
+        try {
+          const { rootHash, bytes } = await anchorMemory(zg, process.env.MEMORY_ROOT!, corpus);
+          receipts.storage++;
+          rec.tick(++replayT);
+          rec.event('town.anchor', { actor: t.id, by: 'engine', data: { kind: 'memory-bundle', corpus, rootHash, bytes } });
+          rec.metrics({ 'receipts.compute': receipts.compute, 'receipts.storage': receipts.storage });
+          rec.flush();
+          broadcast({ type: 'anchored', npc: t.name, rootHash, bytes, receipts });
+        } catch (e: any) { console.warn('[0gtown] memory anchor skipped:', t.name, e?.message?.slice(0, 120)); }
+      }
+    } finally { anchoring = false; }
+  }
   // routes make the map live: pitchers work the rooms, the gossip circulates, A-Bao minds
   // the noodle stall (Market, no route — the marquee anchor). Co-location gates everything.
   const fairActors: FairActor[] = [
@@ -710,6 +758,13 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
           return;
         }
 
+        if (msg.cmd === 'diary') {
+          const npc = findNpc(String(msg.npc || ''));
+          if (!npc) return sendJson({ type: 'error', text: `no one called "${msg.npc}" here` });
+          const entries = await world.diaryOf(npc.id, 14).catch(() => []);
+          return sendJson({ type: 'diary', npc: npc.name, entries });
+        }
+
         if (msg.cmd === 'settle') {
           if (!settler) return sendJson({ type: 'settled', disabled: true, reason: 'on-chain settlement not configured' });
           if (rateLimited(8000)) return sendJson({ type: 'error', text: 'settling — give it a moment' });
@@ -755,7 +810,17 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     billsTimer = setInterval(() => void billsAndWindfalls(), ms);
     console.log(`[0gtown] bills & windfalls: every ${ms}ms (while watched)`);
   }
-  return { server, world, close: () => { if (fairTimer) clearInterval(fairTimer); if (billsTimer) clearInterval(billsTimer); if (reconcileTimer) clearTimeout(reconcileTimer); wss.close(); server.close(); reflectShim?.close(); } };
+  if (process.env.MEMORY_DREAM === '1' && process.env.MEMORY_URL) {
+    const ms = Number(process.env.MEMORY_DREAM_MS || 120000);
+    dreamTimer = setInterval(() => void nightlyDream(), ms);
+    console.log(`[0gtown] closing-time dream: every ${ms}ms${process.env.MEMORY_DREAM_DEEP === '1' ? ' (deep)' : ''}`);
+  }
+  if (process.env.MEMORY_ANCHOR === '1' && process.env.MEMORY_ROOT) {
+    const ms = Number(process.env.MEMORY_ANCHOR_MS || 300000);
+    anchorTimer = setInterval(() => void anchorTownMemory(), ms);
+    console.log(`[0gtown] memory anchoring: every ${ms}ms → 0G Storage (root: ${process.env.MEMORY_ROOT})`);
+  }
+  return { server, world, close: () => { if (fairTimer) clearInterval(fairTimer); if (billsTimer) clearInterval(billsTimer); if (dreamTimer) clearInterval(dreamTimer); if (anchorTimer) clearInterval(anchorTimer); if (reconcileTimer) clearTimeout(reconcileTimer); wss.close(); server.close(); reflectShim?.close(); } };
 }
 
 if (process.argv[1]?.endsWith('server.ts')) {
