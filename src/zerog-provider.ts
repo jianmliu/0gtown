@@ -9,6 +9,28 @@
 import { createRequire } from 'node:module';
 import type { InferenceProvider } from '@aigg/npc-agent';
 
+/** The broker returns usage.gccCost = 0 (real billing happens on the compute ledger,
+ *  off-band) — so live-mode talk showed "0 $0G" and never drained the NPC purse. We
+ *  already hold the picked service's on-chain per-token prices (neuron = 1e-18 $0G),
+ *  so fill in the TRUE cost: everything downstream (purse burn, metabolism, UI,
+ *  reconcile targets) then reflects what the ledger is actually being billed. */
+export function withLedgerCost(inner: InferenceProvider, pricing: { inputPrice: unknown; outputPrice: unknown }): InferenceProvider {
+  const toWei = (v: unknown): bigint => { try { return BigInt(String(v ?? 0)); } catch { return 0n; } };
+  const inWei = toWei(pricing.inputPrice), outWei = toWei(pricing.outputPrice);
+  if (inWei <= 0n && outWei <= 0n) return inner;   // no on-chain pricing → leave untouched (honest 0)
+  return {
+    id: inner.id,
+    async complete(req: any) {
+      const r = await inner.complete(req);
+      if (r.usage && !r.usage.gccCost) {
+        const wei = BigInt(Math.max(0, r.usage.inputTokens | 0)) * inWei + BigInt(Math.max(0, r.usage.outputTokens | 0)) * outWei;
+        r.usage = { ...r.usage, gccCost: Number(wei) / 1e18 };
+      }
+      return r;
+    },
+  };
+}
+
 // The 0G compute SDK ships a broken ESM build (a chunk imports a missing internal
 // export 'C') that crashes under `await import()` in this "type":"module" package.
 // Its CJS build is fine, so load it via require. (Storage SDK + ethers ESM are OK.)
@@ -56,8 +78,9 @@ export async function buildZerogProvider(): Promise<InferenceProvider | null> {
       catch (e: any) { console.warn('[0gtown] ledger transfer note:', e?.message?.slice(0, 120)); }
     }
 
-    console.log('[0gtown] 0G Compute provider:', tee.provider, tee.model, tee.verifiability);
-    return new ZeroGBrokerProvider({ broker, providerAddress: tee.provider });
+    console.log('[0gtown] 0G Compute provider:', tee.provider, tee.model, tee.verifiability,
+      '· price(neuron/token) in', String(tee.inputPrice ?? '?'), 'out', String(tee.outputPrice ?? '?'));
+    return withLedgerCost(new ZeroGBrokerProvider({ broker, providerAddress: tee.provider }), tee);
   } catch (e: any) {
     console.warn('[0gtown] 0G provider build failed → fallback:', e?.message?.slice(0, 160));
     return null;
