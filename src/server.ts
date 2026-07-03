@@ -71,6 +71,8 @@ const MIME: Record<string, string> = {
 };
 
 const round0G = (n: number) => Math.round((n + Number.EPSILON) * 1e6) / 1e6;
+/** per-thought costs are tiny (neuron-priced) — keep 9 decimals so they don't round to 0. */
+const roundCost0G = (n: number) => Math.round((n + Number.EPSILON) * 1e9) / 1e9;
 
 /** Keep the town alive when 0G is momentarily unavailable or a reply doesn't parse. */
 const fallbackLine = (npcId: string) => npcId.includes('abao')
@@ -467,7 +469,7 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
           sendJson({
             type: 'talked', npc: npc.name, said: t.said || fallbackLine(npc.id),
             attestation: t.attestation ?? null, verified,
-            cost0G: round0G(t.costGcc ?? 0), balance0G: round0G(t.balanceGcc ?? 0),
+            cost0G: roundCost0G(t.costGcc ?? 0), balance0G: round0G(t.balanceGcc ?? 0),
             tier: t.tier, starving: !!t.starving, receipts,
           });
           // best-effort replay recording — the live reply is already sent; never let this break the interaction
