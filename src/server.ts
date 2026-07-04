@@ -173,6 +173,9 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     : undefined;
   const world = new SharedWorld({
     store, provider, rooms: ROOMS, metabolism,
+    // diary/system narration in English (talk replies still mirror the visitor's language —
+    // 0gtown passes input.lang explicitly on every talk, which overrides this default).
+    language: 'en',
     // cognition-native: the pitch gate scans the COUNTERPART only — wariness is per-person
     // (same visitor refused on ANY wording), and a fresh visitor always lands the marquee
     // scam (no generic 'pitch'/'deal' pre-emption). See docs/superpowers/specs/2026-07-03.
