@@ -334,8 +334,12 @@ function setReceipts(r){ state.receipts=r; $('#t-compute').textContent=r.compute
 const byId=id=>state.npcs.find(n=>n.id===id);
 const byName=nm=>state.npcs.find(n=>n.name===nm);
 const nameOf=id=>byId(id)?.name||id;
-// engine-authored belief/warning strings embed raw NPC ids (e.g. npc:0gtown:liu) — show the display name instead.
-const humanize=t=>String(t==null?'':t).replace(/npc:0gtown:[a-z0-9_-]+/gi, m=>nameOf(m));
+// engine-authored belief/warning/diary strings embed raw NPC ids — full ('npc:0gtown:liu') or the
+// engine's short tail ('中了 mei 的…骗局'). Show display names for both. Word-bounded + lowercase-only
+// so English words are safe ('merchant' never becomes '…Cloth-merchant Han…').
+const humanize=t=>{ let s=String(t==null?'':t).replace(/npc:0gtown:[a-z0-9_-]+/gi, m=>nameOf(m));
+  for(const n of state.npcs){ const tail=(n.id.split(':').pop()||''); if(tail.length>=3) s=s.replace(new RegExp('\\b'+tail+'\\b','g'), n.name); }
+  return s; };
 
 // ── roguelike map: one town — quarters (%) + token slots inside a quarter (%) + hanzi tokens ──
 const MAPROOMS={ Wharf:[3.5,7,41,37], Teahouse:[55.5,7,41,37], Market:[3.5,56,41,37], Alley:[55.5,56,41,37] };
