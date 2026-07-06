@@ -27,6 +27,7 @@ import { InMemoryStore, Metabolism, AiggMemoryClient } from '@aigg/npc-agent';
 import type { InferenceProvider } from '@aigg/npc-agent';
 import { Cognition, TrustLedger, AiggMemoryKernel, FakeKernel, shouldRefuse, Polity, runSanctionVote, RapSheet, LoanBook, recordMisconduct, runRapSanction, misconductTopic, attemptCrime, corpusPath } from '@aigg/cognition';
 import { buildZerogProvider } from './zerog-provider';
+import { buildAutopalProvider } from './autopal-provider';
 import { startZerogOpenAiShim } from './zerog-openai-shim';
 import { buildSettler } from './native-settler';
 import type { Native0gSettlementLayer } from '@aigg/onchain';
@@ -79,6 +80,17 @@ const round0G = (n: number) => Math.round((n + Number.EPSILON) * 1e6) / 1e6;
 /** per-thought costs are tiny (neuron-priced) — keep 9 decimals so they don't round to 0. */
 const roundCost0G = (n: number) => Math.round((n + Number.EPSILON) * 1e9) / 1e9;
 
+/** Which verifiable market sealed a thought, from its attestation signature.
+ *  0G TeeML signs `0g-teeml:verified:<chatID>`; the Auto EVM provider market
+ *  signs `dstack:verified:<responseId>`. Both are TEE-rooted — the badge names
+ *  the market so a mixed town shows where each NPC thought. */
+const attestMarket = (sig: unknown): { verified: boolean; market: string | null } => {
+  if (typeof sig !== 'string') return { verified: false, market: null };
+  if (sig.startsWith('0g-teeml:verified:')) return { verified: true, market: '0G TeeML' };
+  if (sig.startsWith('dstack:verified:')) return { verified: true, market: 'Auto EVM' };
+  return { verified: false, market: null };
+};
+
 /** Keep the town alive when 0G is momentarily unavailable or a reply doesn't parse. */
 const fallbackLine = (npcId: string) => npcId.includes('abao')
   ? 'Mm — give me a second, the broth needs stirring. What were you saying?'
@@ -125,12 +137,16 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
     } catch (e: any) { console.warn('[0gtown] embedded memory sidecar setup failed:', e?.message); }
   }
 
-  // 1. brain — live 0G Compute when funded, else a scripted fallback
-  const live = await buildZerogProvider();
+  // 1. brain — live 0G Compute when funded; else the Auto EVM provider market
+  //    (aigg-src's attested gateways) when AUTOPAL_* is set; else a scripted
+  //    fallback. Both live brains produce TEE-rooted, verifiable thoughts —
+  //    the seal badge names which market sealed each one.
+  const live = (await buildZerogProvider()) ?? (await buildAutopalProvider());
   const settler = opts.settler !== undefined ? opts.settler : await buildSettler(); // null when ECON_ONCHAIN!=='1' or keys missing (test seam: inject a hermetic settler)
   const provider: InferenceProvider = live ?? new FallbackProvider();
   const liveMode = !!live;
-  console.log(`[0gtown] brain: ${liveMode ? 'LIVE 0G Compute (TEE)' : 'fallback (scripted — no live 0G)'}`);
+  const brainLabel = live ? (live.id === 'autopal-broker' ? 'LIVE Auto EVM market (TEE-verified relay)' : 'LIVE 0G Compute (TEE)') : 'fallback (scripted — no live brain)';
+  console.log(`[0gtown] brain: ${brainLabel}`);
 
   // Option B — TEE-verified reflect: run belief synthesis through the SAME broker as talk.
   // MEMORY_REFLECT_SHIM=1 (+ live 0G) starts a local OpenAI-compatible shim over `live` and
@@ -624,11 +640,11 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
             t = { said: null, attestation: undefined, costGcc: 0, balanceGcc: bal };
           }
           const sig = t.attestation?.signature;
-          const verified = typeof sig === 'string' && sig.startsWith('0g-teeml:verified:');
+          const { verified, market } = attestMarket(sig);
           if (verified) receipts.compute++;
           sendJson({
             type: 'talked', npc: npc.name, said: t.said || fallbackLine(npc.id),
-            attestation: t.attestation ?? null, verified,
+            attestation: t.attestation ?? null, verified, market,
             cost0G: roundCost0G(t.costGcc ?? 0), balance0G: round0G(t.balanceGcc ?? 0),
             tier: t.tier, starving: !!t.starving, receipts,
           });

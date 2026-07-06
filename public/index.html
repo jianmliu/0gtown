@@ -413,8 +413,9 @@ function render(e){
   if(e.k==='me') return `<div class="msg me"><div class="bub">${esc(e.t)}</div></div>`;
   if(e.k==='npc'){
     const cost=e.cost>0?` <span class="hash">· −${e.cost} $0G</span>`:'';
+    const mkt=e.market?esc(e.market)+' · ':'';
     const seal=e.verified
-      ? `<div class="seal"><span class="dot"></span>sealed in TEE · ${esc(e.model||'GLM-5')} <span class="hash">${esc(e.chat||'')}</span>${cost}</div>`
+      ? `<div class="seal"><span class="dot"></span>sealed in TEE · ${mkt}${esc(e.model||'GLM-5')} <span class="hash">${esc(e.chat||'')}</span>${cost}</div>`
       : `<div class="seal local"><span class="dot"></span>local brain · not TEE-sealed</div>`;
     return `<div class="msg npc"><div class="who">${esc(e.npc)}</div><div class="bub">${esc(e.t)}</div>${seal}</div>`;
   }
@@ -451,7 +452,7 @@ function onTalked(m){ unbusy();
   const tid=byName(m.npc)?.id; if(tid){ state.drowsy[tid]=!!m.starving; if(m.tier)state.tierOf[tid]=m.tier; }
   const sig=m.attestation&&m.attestation.signature;
   const chat=sig?'· '+String(sig).split(':').pop().slice(0,8)+'…':'';
-  pushLog(byName(m.npc)?.id||state.cur,{k:'npc',npc:m.npc,t:m.said||'…',verified:m.verified,model:(m.attestation&&m.attestation.model||'').split('/').pop(),chat,cost:m.cost0G});
+  pushLog(byName(m.npc)?.id||state.cur,{k:'npc',npc:m.npc,t:m.said||'…',verified:m.verified,market:m.market||'',model:(m.attestation&&m.attestation.model||'').split('/').pop(),chat,cost:m.cost0G});
   bumpBal(m.npc,m.balance0G);
 }
 function onPitched(m){ unbusy(); const id=byName(m.npc)?.id||state.cur;
