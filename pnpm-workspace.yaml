@@ -3,3 +3,6 @@ packages:
   # Provides @onchainpal/{gamekit,npc-agent,onchain}: SharedWorld, the AIGG
   # platform NPCs (碧玄子), ZeroGBrokerProvider, memory, settlement seams.
   - "kit/packages/*"
+  # ai3-inference library (interim home inside the kit; extraction plan 2026-07-08)
+  # — @ai3-inference/{core,verify,broker} that @aigg/npc-agent re-exports from.
+  - "kit/ai3-inference/packages/*"
