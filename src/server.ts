@@ -27,7 +27,7 @@ import { InMemoryStore, Metabolism, AiggMemoryClient } from '@aigg/npc-agent';
 import type { InferenceProvider } from '@aigg/npc-agent';
 import { Cognition, TrustLedger, AiggMemoryKernel, FakeKernel, shouldRefuse, Polity, runSanctionVote, RapSheet, LoanBook, recordMisconduct, runRapSanction, misconductTopic, attemptCrime, corpusPath } from '@aigg/cognition';
 import { buildZerogProvider } from './zerog-provider';
-import { buildAutopalProvider } from './autopal-provider';
+import { buildAutoinfProvider } from './autoinf-provider';
 import { startZerogOpenAiShim } from './zerog-openai-shim';
 import { buildSettler } from './native-settler';
 import type { Native0gSettlementLayer } from '@aigg/onchain';
@@ -138,14 +138,14 @@ export async function startServer(opts: { port?: number; settler?: Native0gSettl
   }
 
   // 1. brain — live 0G Compute when funded; else the Auto EVM provider market
-  //    (aigg-src's attested gateways) when AUTOPAL_* is set; else a scripted
+  //    (aigg-src's attested gateways) when AUTOINF_* is set; else a scripted
   //    fallback. Both live brains produce TEE-rooted, verifiable thoughts —
   //    the seal badge names which market sealed each one.
-  const live = (await buildZerogProvider()) ?? (await buildAutopalProvider());
+  const live = (await buildZerogProvider()) ?? (await buildAutoinfProvider());
   const settler = opts.settler !== undefined ? opts.settler : await buildSettler(); // null when ECON_ONCHAIN!=='1' or keys missing (test seam: inject a hermetic settler)
   const provider: InferenceProvider = live ?? new FallbackProvider();
   const liveMode = !!live;
-  const brainLabel = live ? (live.id === 'autopal-broker' ? 'LIVE Auto EVM market (TEE-verified relay)' : 'LIVE 0G Compute (TEE)') : 'fallback (scripted — no live brain)';
+  const brainLabel = live ? (live.id === 'autoinf-broker' || live.id === 'autopal-broker' ? 'LIVE Auto EVM market (TEE-verified relay)' : 'LIVE 0G Compute (TEE)') : 'fallback (scripted — no live brain)';
   console.log(`[0gtown] brain: ${brainLabel}`);
 
   // Option B — TEE-verified reflect: run belief synthesis through the SAME broker as talk.
